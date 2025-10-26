@@ -1,87 +1,250 @@
+현재 프로젝트의 Zustand 상태관리 부분을 확인해서 Git Wiki에 작성해보겠습니다!
 
-Cheorizzang edited this page on Jan 5, 2023 · [3 revisions](https://github.com/likelion-project-README/README/wiki/README-6.%EC%8B%A0%EA%B2%BD-%EC%93%B4-%EB%B6%80%EB%B6%84_Recoil%EC%9D%84-%ED%86%B5%ED%95%9C-%EC%83%81%ED%83%9C%EA%B4%80%EB%A6%AC-%EB%B0%8F-%EC%9C%A0%EC%A7%80/_history)
-Recoil을 통한 상태관리 및 유지
-새로고침 시에도 로그인 상태를 유지하기 위해 Recoil-persist 라이브러리를 사용해 로컬 스토리지에 저장하고 받아오는 방식을 채택했습니다.
 
-LoginData.js
-import { atom } from 'recoil';
-import { recoilPersist } from 'recoil-persist';
-import logoProfile from '../assets/logo-profile.svg';
+[5 tools called]
 
-const { persistAtom } = recoilPersist();
+이제 Git Wiki에 작성할 Zustand 상태관리 부분을 작성해보겠습니다!
 
-export const accountnameData = atom({
-  key: 'accountname',
-  default: '',
-  effects_UNSTABLE: [persistAtom],
-});
+# Git Wiki: Zustand를 통한 상태관리 및 유지
 
-export const profileImageData = atom({
-  key: 'image',
-  default: logoProfile,
-  effects_UNSTABLE: [persistAtom],
-});
+새로고침 시에도 로그인 상태를 유지하기 위해 **Zustand**와 **persist 미들웨어**를 사용해 로컬 스토리지에 저장하고 받아오는 방식을 채택했습니다.
 
-이메일 로그인, 회원가입을 통한 로그인 시 유저의 계정 ID와 프로필 이미지가 atom에 저장됩니다.
+## 1. AuthStore 구조
 
-EmailLogin.jsx
-import { useSetRecoilState } from 'recoil';
-import { accountnameData, profileImageData, isLogin } from '../../atoms/LoginData';
+### `src/store/authStore.ts`
 
-**const setAccountNameData = useSetRecoilState(accountnameData);
-const setProfileImageData = useSetRecoilState(profileImageData);**
-	
-const handleSubmit = async (e) => {
-	**const data = await emailLoginAPI(email, password);**
-	localStorage.setItem('token', data.user.token);
-	**setAccountNameData(data.user.accountname);
-	setProfileImageData(data.user.image);**
-	setIsLoginState(true);
-	}
+```typescript
+import { create } from "zustand";
+import { persist, createJSONStorage } from "zustand/middleware";
+import type { AuthUser } from "@/types/auth";
+import { deleteCookie, setCookie } from "@/utils/next-cookie";
+import { tokenStore } from "@/utils/auth/token.store";
+
+type AuthState = {
+  user: AuthUser | null;
+  isAuthenticated: boolean;
+  actions: {
+    setToken: (token?: string | null) => void;
+    setUser: (user: AuthUser | null) => void;
+    clear: () => Promise<void>;
+    hydrateUser: (fetcher: () => Promise<AuthUser | null>) => Promise<void>;
+  };
 };
 
-프로필 수정 페이지에서 계정 ID와 프로필 이미지를 수정할 경우 변경된 값을 다시 atom의 value로 설정해 해당 atom을 구독하고 있는 컴포넌트에서도 변경된 값을 반영하도록 했습니다.
+const STORAGE_KEY = "auth-store";
 
-ProfileEdit.jsx
-import { accountnameData, profileImageData } from '../../atoms/LoginData';
+export const useAuthStore = create<AuthState>()(
+  persist(
+    (set, get) => ({
+      user: null,
+      isAuthenticated: false,
+      actions: {
+        setToken: (token) => {
+          if (token) tokenStore.set(token);
+          else tokenStore.clear();
+          const has = !!tokenStore.get();
+          set((s) => ({ ...s, isAuthenticated: has }));
+        },
+        setUser: (user) => {
+          set((s) => ({ ...s, user, isAuthenticated: !!tokenStore.get() }));
+        },
+        clear: async () => {
+          await deleteCookie("loggedIn");
+          tokenStore.clear();
+          set({ user: null, isAuthenticated: false });
+        },
+        hydrateUser: async (fetcher) => {
+          const token = tokenStore.get();
+          if (!token) return;
+          try {
+            const me = await fetcher();
+            if (!me) {
+              await get().actions.clear();
+              return;
+            }
+            set((s) => ({ ...s, user: me, isAuthenticated: true }));
+            await setCookie("loggedIn", new Date().getTime().toString());
+          } catch (e) {
+            await get().actions.clear();
+          }
+        },
+      },
+    }),
+    {
+      name: STORAGE_KEY,
+      version: 2,
+      storage: createJSONStorage(() => localStorage),
+      partialize: (s) => ({ user: s.user }) as Partial<AuthState>,
+    },
+  ),
+);
+```
 
-**const setEditedProfileImg = useSetRecoilState(profileImageData);
-const setEditedAccoutName = useSetRecoilState(accountnameData);**
+## 2. 토큰 관리 시스템
 
-const editProfile = async (e) => {
-      const editedUserData = await editProfileAPI(
-        userName,
-        userId,
-        userIntro,
-        uerImg,
-      );
-      **setEditedProfileImg(editedUserData.image);
-      setEditedAccoutName(editedUserData.accountname);**
-    }
-  };
+### `src/utils/auth/token.store.ts`
 
-Comment.jsx
-import { useRecoilValue } from 'recoil';
-import { profileImageData } from '../../atoms/LoginData';
+```typescript
+export const ACCESS_TOKEN_KEY = "access_token" as const;
+export const AUTH_TOKEN_CHANGED = "auth:token_changed" as const;
 
-const Comment = () => {
-  **const loginedProfileImg = useRecoilValue(profileImageData);**
-	(중략)
-	return (
-	    <S.CommentCont className='max-width min-width'>
-	      <S.CommentForm onSubmit={handleSubmit}>
-	        **<S.UserImg src={loginedProfileImg} alt='유저 프로필 이미지' />**
-	        <S.CommentLab htmlFor='comment' />
-	        <S.CommentInp
-	          placeholder='댓글을 입력해 주세요.'
-	          onChange={handleChange}
-	          required
-	          id='comment'
-	          value={inpValue}
-	          ref={inpRef}
-	        />
-	        <S.PostBtn isBtnActive={isBtnActive}>게시</S.PostBtn>
-	      </S.CommentForm>
-	    </S.CommentCont>
-	  );
+const notify = () => {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event(AUTH_TOKEN_CHANGED));
+  }
+};
+
+export const tokenStore = {
+  get: () => (typeof window === "undefined" ? null : localStorage.getItem(ACCESS_TOKEN_KEY)),
+  set(token?: string | null) {
+    if (typeof window === "undefined") return;
+    const prev = localStorage.getItem(ACCESS_TOKEN_KEY);
+    if (!token) localStorage.removeItem(ACCESS_TOKEN_KEY);
+    else localStorage.setItem(ACCESS_TOKEN_KEY, token);
+    if ((prev ?? null) !== (token ?? null)) notify();
+  },
+  clear() {
+    if (typeof window === "undefined") return;
+    const had = localStorage.getItem(ACCESS_TOKEN_KEY);
+    localStorage.removeItem(ACCESS_TOKEN_KEY);
+    if (had !== null) notify();
+  },
+};
+```
+
+## 3. 토큰 변경 감지 훅
+
+### `src/hooks/auths/useAuthToken.ts`
+
+```typescript
+export function useAuthToken() {
+  const [token, setToken] = useState<string | null>(
+    typeof window !== "undefined" ? localStorage.getItem(ACCESS_TOKEN_KEY) : null,
+  );
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+
+    const read = () => {
+      const next = localStorage.getItem(ACCESS_TOKEN_KEY);
+      setToken((prev) => (prev === next ? prev : next));
+    };
+
+    const onChanged = () => read();
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === ACCESS_TOKEN_KEY) read();
+    };
+
+    window.addEventListener(AUTH_TOKEN_CHANGED, onChanged as EventListener);
+    window.addEventListener("storage", onStorage);
+
+    read();
+
+    return () => {
+      window.removeEventListener(AUTH_TOKEN_CHANGED, onChanged as EventListener);
+      window.removeEventListener("storage", onStorage);
+    };
+  }, []);
+
+  return token;
 }
+```
+
+## 4. 전역 인증 하이드레이션
+
+### `src/app/GlobalAuthHydrator.tsx`
+
+```typescript
+export default function GlobalAuthHydrator() {
+  const user = useAuthStore(selectUser);
+
+  useEffect(() => {
+    const hydrateOnce = async () => {
+      const token = tokenStore.get();
+
+      if (!token) {
+        await authActions.clear();
+        return;
+      }
+
+      if (user) return;
+
+      await authActions.hydrateUser(getAuthUser);
+    };
+
+    hydrateOnce();
+    const dispose = onTokenChange(hydrateOnce);
+    return dispose;
+  }, [user]);
+
+  return null;
+}
+```
+
+## 5. 컴포넌트에서 사용 예시
+
+### Header 컴포넌트
+
+```typescript
+export default function Header({ favoriteCount = 0, logoAltText }: HeaderProps) {
+  const token = useAuthToken();
+  const isAuthed = !!token;
+
+  const q = useAuthUser<UserProfile | null>({
+    enabled: isAuthed,
+    retry: 0,
+    refetchOnWindowFocus: false,
+    refetchOnMount: "always",
+    staleTime: 0,
+    queryKey: [...authQueryKeys.me(), token ?? "no-token"],
+  });
+
+  const { data: me, isLoading, isFetching, isSuccess, isError, isStale } = q;
+  // ... 나머지 로직
+}
+```
+
+### ProfileCard 컴포넌트
+
+```typescript
+export default function ProfileCard() {
+  const user = useAuthStore(selectUser);
+  const { overlay } = useOverlay();
+
+  function handleClickEdit() {
+    overlay(<ProfileUpdateModal />);
+  }
+
+  if (!user) return <ProfileCardSkeleton />;
+  
+  return (
+    <section className="bg-gradient-purple-pink-100 rounded-3xl">
+      {/* 프로필 UI */}
+    </section>
+  );
+}
+```
+
+## 6. 주요 특징
+
+### 🔄 **상태 지속성**
+- **Zustand persist** 미들웨어로 새로고침 시에도 로그인 상태 유지
+- **user 정보만** 로컬스토리지에 저장 (토큰은 별도 관리)
+- **버전 관리**로 스키마 변경 시 안전한 마이그레이션
+
+### 🔐 **토큰 관리**
+- **토큰과 사용자 정보 분리** 관리
+- **커스텀 이벤트**로 토큰 변경 감지
+- **다중 탭 동기화** 지원
+
+### ⚡ **성능 최적화**
+- **선택적 구독**으로 불필요한 리렌더링 방지
+- **토큰 기반 인증**으로 즉시 로그인 상태 판단
+- **하이드레이션 최적화**로 중복 API 호출 방지
+
+### 🛡️ **에러 처리**
+- **401 응답 시 자동 로그아웃**
+- **토큰 만료 시 상태 정리**
+- **네트워크 에러 시 안전한 fallback**
+
+이 구조를 통해 **Recoil** 대신 **Zustand**를 사용하여 더 가벼우면서도 강력한 상태관리 시스템을 구축했습니다!

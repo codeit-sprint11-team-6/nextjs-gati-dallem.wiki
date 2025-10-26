@@ -253,5 +253,3 @@ export default function GlobalAuthHydrator() {
 - **401 응답** 시 자동 로그아웃
 - **토큰 만료** 시 안전한 상태 정리
 - **네트워크 에러** 시 fallback 처리
-
-이 구조를 통해 **React Router**의 PrivateRoutes 대신 **Next.js App Router**의 강력한 접근제한 시스템을 구축했습니다!

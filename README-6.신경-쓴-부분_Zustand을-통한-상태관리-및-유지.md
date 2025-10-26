@@ -1,10 +1,3 @@
-현재 프로젝트의 Zustand 상태관리 부분을 확인해서 Git Wiki에 작성해보겠습니다!
-
-
-[5 tools called]
-
-이제 Git Wiki에 작성할 Zustand 상태관리 부분을 작성해보겠습니다!
-
 # Git Wiki: Zustand를 통한 상태관리 및 유지
 
 새로고침 시에도 로그인 상태를 유지하기 위해 **Zustand**와 **persist 미들웨어**를 사용해 로컬 스토리지에 저장하고 받아오는 방식을 채택했습니다.
@@ -246,5 +239,3 @@ export default function ProfileCard() {
 - **401 응답 시 자동 로그아웃**
 - **토큰 만료 시 상태 정리**
 - **네트워크 에러 시 안전한 fallback**
-
-이 구조를 통해 **Recoil** 대신 **Zustand**를 사용하여 더 가벼우면서도 강력한 상태관리 시스템을 구축했습니다!
